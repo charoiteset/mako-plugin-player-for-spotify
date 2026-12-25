@@ -4,6 +4,8 @@
 
 Play Spotify inside Mako. Type a mood, a song or a link, and it finds something to play, with visuals that move to the music in the colours of the cover.
 
+![Mako with the player open beside a new session. The projects, songs and covers are invented](images/window.jpg)
+
 ![The player with three of its visuals. The songs and covers are invented](images/player.jpg)
 
 ## The visuals
