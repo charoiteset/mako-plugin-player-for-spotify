@@ -1,8 +1,10 @@
 // Shows a player for Spotify. The player itself is a page from helper/server.mjs, which macOS keeps running.
+import { chooseModel } from "./models.js";
 import { setUp, setup } from "./setup.js";
 
 export default {
   activate(mako) {
+    chooseModel(mako, { id: "player-for-spotify", title: "Player for Spotify", icon: "play", jobs: [{"key": "model", "label": "Model", "about": "Works out what to play from what you type. Auto uses Haiku if Mako starts with Claude, and otherwise the agent it does start with."}] });
     mako.blocks.register("player", {
       state: { url: "" },
       refresh: 15,

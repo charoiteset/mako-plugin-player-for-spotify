@@ -9,7 +9,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
-import { askModel, offer, picked } from "./models.mjs";
+import { askModel, modelFor, offerWhenAsked } from "./models.mjs";
 
 const run = promisify(execFile);
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -20,7 +20,7 @@ const SETTINGS = path.join(MAKO, "plugin-data/player-for-spotify/settings.json")
 const SOUND = path.join(MAKO, "plugin-data/player-for-spotify/s");
 const LISTENER = path.join(MAKO, "plugin-data/player-for-spotify/Player Visuals.app"); // built by install.sh
 const MANIFEST = path.join(here, "../plugin.toml");
-const QUICK = { agent: "claude", id: "claude-haiku-5-5", efforts: ["low"] }; // what Auto means
+const QUICK = { agent: "claude", id: "claude-haiku-5-5", efforts: ["low"] }; // on Auto, when Mako starts with Claude
 const FRAME = 176; // bytes, as listener.swift sends them
 const client = () => { // the user's app at developer.spotify.com/dashboard
   try { return JSON.parse(fs.readFileSync(SETTINGS, "utf8")).client_id?.trim() ?? ""; } catch { return ""; }
@@ -130,7 +130,7 @@ const actions = {
 async function search(wish) {
   let { type, query } = { type: "playlist", query: wish };
   try {
-    ({ type, query } = JSON.parse((await askModel(picked(SETTINGS, "model", QUICK), READER, wish, 20_000)).match(/{.*}/s)[0]));
+    ({ type, query } = JSON.parse((await askModel(await modelFor("model", QUICK), READER, wish, 20_000)).match(/{.*}/s)[0]));
   } catch (e) {
     console.error(new Date().toISOString(), "Searching for the words as typed:", e.message);
   }
@@ -180,8 +180,7 @@ function watch(res) {
   });
 }
 
-offer(MANIFEST, "model");
-setInterval(offer, 10 * 60_000, MANIFEST, "model");
+offerWhenAsked();
 
 // Keeps the same address after a restart, so an open player carries on.
 function savedAddress() {

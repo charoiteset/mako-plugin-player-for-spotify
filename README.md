@@ -41,7 +41,8 @@ Spotify wants everyone to bring their own app. It's free and takes two minutes:
 
 ## Good to know
 
-- Needs a Mac, Mako 0.32.3 or later, [Node](https://nodejs.org), [Claude Code](https://claude.com/claude-code), signed in, and Spotify Premium.
+- Needs a Mac, Mako 0.32.3 or later, [Node](https://nodejs.org), Spotify Premium, and an agent that works in Mako, signed in, such as Claude Code or Codex.
+- **Model:** Auto uses the agent Mako starts with. To pick another, press Command+K and run **Player for Spotify: choose a model**. It lists every model you have in Mako.
 - The visuals also need Apple's command line tools (`xcode-select --install`). macOS asks whether they may listen to Mako's sound. It's used to move the picture, and never recorded or sent.
 - What you type is sent to the model you picked, on your own account. Your Spotify sign-in stays on your Mac.
 - Not made or endorsed by Spotify.
