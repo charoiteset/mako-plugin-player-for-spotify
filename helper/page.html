@@ -1,0 +1,459 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>Player for Spotify</title>
+<style>
+/* Mako's own: colours from skin/theme.go */
+:root { color-scheme: dark; --bg: #181b1a; --card: #272a29; --hover: #272a29; --track: #434645; --fg: #fafafa; --on-fg: #181b1a; --muted: #a1a5a4; --faint: #717574; --ring: #d4d4d8; --bad: #e57e7e; }
+:root.light { color-scheme: light; --bg: #fff; --card: #f4f4f5; --hover: #f4f4f5; --track: #e4e4e7; --fg: #1a1a1e; --on-fg: #fafafa; --muted: #71717a; --faint: #a1a1aa; --ring: #18181b; --bad: #dc2626; }
+* { box-sizing: border-box; margin: 0; }
+[hidden] { display: none !important; }
+html, body { height: 100%; }
+body { background: var(--bg); color: var(--fg); font: 13px/1.4 var(--font, -apple-system), -apple-system, sans-serif; overflow: hidden; user-select: none; -webkit-user-select: none; }
+button { font: inherit; color: var(--muted); background: none; border: 0; border-radius: 8px; cursor: default; }
+button:hover:not(:disabled) { background: var(--hover); }
+button:disabled { opacity: .5; }
+:focus-visible { outline: 2px solid color-mix(in srgb, var(--ring) 50%, transparent); outline-offset: 0; }
+svg { display: block; width: 15px; height: 15px; flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+
+/* one column in the middle, as wide as the cover, and the visuals behind it all */
+main { position: relative; height: 100%; padding-top: 12px; display: flex; flex-direction: column; align-items: center; gap: 10px; }
+main > * { position: relative; flex: none; width: min(100% - 24px, 320px); }
+main.idle { justify-content: center; }
+#art { flex: none; width: 64px; height: 64px; margin-right: 6px; object-fit: cover; border-radius: 8px; }
+.idle > :not(form) { display: none !important; }
+#song { display: flex; align-items: center; gap: 6px; }
+#song div { flex: 1; min-width: 0; }
+#song button { padding: 5px; }
+#name, #artist { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#name { font-weight: 500; }
+#artist { color: var(--muted); font-size: 12px; }
+[aria-pressed=true] { color: var(--fg); }
+#like[aria-pressed=true] path { fill: currentColor; }
+
+/* thin like Mako's usage meter; the knob comes with the pointer. It glides, except under your finger, where any delay would feel loose */
+@property --at { syntax: "<percentage>"; inherits: true; initial-value: 0%; }
+@property --done { syntax: "<color>"; inherits: true; initial-value: gray; }
+input[type=range] { --done: var(--muted); transition: --at .3s linear, --done .15s; /* a little longer than showPosition's wait, so it never stops between two */ -webkit-appearance: none; appearance: none; display: block; width: 100%; height: 14px; background: none; border-radius: 7px; }
+input[type=range]:hover { --done: var(--fg); }
+input[type=range]:active { transition: --done .15s; }
+input[type=range]::-webkit-slider-runnable-track { height: 4px; border-radius: 2px; background: linear-gradient(to right, var(--done) var(--at), var(--track) calc(var(--at) + 1px)); } /* the soft pixel lets it move by less than one */
+input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 12px; height: 12px; margin-top: -4px; border-radius: 50%; background: #fff; border: 1px solid var(--ring); opacity: 0; transition: opacity .15s; }
+input[type=range]:hover::-webkit-slider-thumb, input[type=range]:focus-visible::-webkit-slider-thumb { opacity: 1; }
+#times { display: flex; justify-content: space-between; color: var(--faint); font: 11px var(--mono, ui-monospace), ui-monospace, monospace; }
+
+#controls { display: flex; align-items: center; justify-content: space-between; }
+#controls button { padding: 5px; }
+#sound { display: flex; align-items: center; gap: 10px; color: var(--muted); }
+#sound input { flex: 1; min-width: 0; }
+#controls #playpause { padding: 7px; border-radius: 50%; background: var(--fg); color: var(--on-fg); }
+#controls #playpause:hover:not(:disabled) { background: color-mix(in srgb, var(--fg) 85%, transparent); }
+#playpause svg { width: 16px; height: 16px; }
+#shape { fill: currentColor; }
+
+/* two lines in a terminal: the question, and under it what you type or it says */
+form { display: grid; min-height: 2lh; margin-bottom: 20px; font: 12px/17px var(--mono, ui-monospace), ui-monospace, monospace; font-variant-ligatures: none; }
+form > * { grid-area: 1 / 1; }
+form label { color: var(--muted); white-space: pre; }
+form i { display: inline-block; width: 1ch; height: 14px; vertical-align: -2px; background: var(--fg); animation: breathe 1.6s ease-in-out infinite; }
+#wish, #answer { width: 100%; margin-top: 1lh; text-indent: 3ch; overflow-wrap: anywhere; } /* after the second // */
+#wish { height: 17px; padding: 0; border: 0; outline: 0; resize: none; overflow: hidden; background: none; color: var(--fg); font: inherit; }
+#wish:placeholder-shown { caret-color: transparent; } /* the block stands for it */
+#answer { opacity: 0; transition: opacity .5s; pointer-events: none; }
+#answer.shown { opacity: 1; }
+#answer.bad { color: var(--bad); }
+form:has(#wish:not(:placeholder-shown)) :is(i, #answer), form:has(.shown) i { opacity: 0; animation: none; }
+.finding #wish { animation: breathe 1.6s ease-in-out infinite; }
+@keyframes breathe { 50% { opacity: .15; } }
+
+main > #visual { position: absolute; inset: 0; z-index: -1; width: 100%; }
+main { isolation: isolate; }
+/* a ghost of light: see-through, fainter behind the buttons, gone before the edges */
+#stage { display: block; width: 100%; height: 100%; touch-action: none; opacity: .62; mask: linear-gradient(transparent, rgb(0 0 0 / .4) 150px, rgb(0 0 0 / .5) 240px, #000 360px, #000 calc(100% - 130px), transparent), linear-gradient(to right, transparent, rgb(0 0 0 / .45) 12%, #000 34%, #000 66%, rgb(0 0 0 / .45) 88%, transparent); mask-composite: intersect; }
+/* its colours are made to glow on black, so on white they need to be stronger and deeper */
+.light #stage { opacity: .95; filter: brightness(.75) saturate(1.5); }
+#deaf { position: absolute; inset: 260px 24px 0; display: grid; place-content: center; text-align: center; color: #fafafa; text-shadow: 0 1px 6px #000; pointer-events: none; }
+/* there only while the pointer is along the bottom, or the keys are on it */
+#foot { position: absolute; inset: auto 0 0; height: 84px; display: flex; align-items: end; justify-content: center; padding-bottom: 10px; }
+#picker { display: flex; align-items: center; gap: 2px; padding: 3px; border-radius: 10px; background: color-mix(in srgb, var(--bg) 30%, transparent); -webkit-backdrop-filter: blur(6px); color: var(--fg); opacity: 0; transition: opacity .2s; }
+#foot:hover #picker, #picker:has(:focus-visible) { opacity: 1; }
+#picker button { padding: 6px; color: inherit; }
+#picker button:hover { background: color-mix(in srgb, var(--fg) 15%, transparent); }
+#picker span { min-width: 72px; text-align: center; font-size: 12px; }
+
+#notice { height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 24px; text-align: center; color: var(--muted); }
+#signin { padding: 6px 12px; background: var(--fg); color: var(--on-fg); }
+#signin:hover { background: color-mix(in srgb, var(--fg) 85%, transparent) !important; }
+</style>
+
+<body>
+<div id="notice"><p id="message">Connecting to Spotify</p><button id="signin" hidden>Sign in to Spotify</button></div>
+<main id="player" hidden>
+  <form><label for="wish">// what are you in the mood for?
+// <i></i></label><p id="answer" role="status"></p><textarea id="wish" placeholder=" " rows="1" autocomplete="off" spellcheck="false"></textarea></form>
+  <div id="song"><img id="art" alt=""><div><p id="name"></p><p id="artist"></p></div>
+    <button id="like" aria-label="Like" title="Like"><svg viewBox="0 0 24 24"><path d="M19 14c1.490-1.460 3-3.210 3-5.500A5.500 5.500 0 0 0 16.500 3c-1.760 0-3 .5-4.500 2-1.500-1.500-2.740-2-4.500-2A5.500 5.500 0 0 0 2 8.500c0 2.300 1.500 4.050 3 5.500l7 7Z"/></svg></button></div>
+  <div id="progress">
+    <input id="seek" type="range" min="0" step="any" aria-label="Position in the song">
+    <div id="times"><span id="now"></span><span id="total"></span></div>
+  </div>
+  <div id="controls">
+    <button id="shuffle" aria-label="Shuffle" title="Shuffle"><svg viewBox="0 0 24 24"><path d="m18 14 4 4-4 4M18 2l4 4-4 4M2 18h1.970a4 4 0 0 0 3.300-1.700l5.460-8.600a4 4 0 0 1 3.300-1.700H22M2 6h1.972a4 4 0 0 1 3.600 2.200M22 18h-6.041a4 4 0 0 1-3.300-1.800l-.359-.450"/></svg></button>
+    <button id="previous" aria-label="Previous" title="Previous"><svg viewBox="0 0 24 24"><path d="M19 20 9 12l10-8zM5 19V5"/></svg></button>
+    <button id="playpause"><svg viewBox="0 0 24 24"><path id="shape"/></svg></button>
+    <button id="next" aria-label="Next" title="Next"><svg viewBox="0 0 24 24"><path d="m5 4 10 8-10 8zM19 5v14"/></svg></button>
+    <button id="repeat" aria-label="Repeat" title="Repeat"><svg viewBox="0 0 24 24"><path d="m17 2 4 4-4 4M3 11v-1a4 4 0 0 1 4-4h14M7 22l-4-4 4-4M21 13v1a4 4 0 0 1-4 4H3"/></svg></button>
+  </div>
+  <div id="sound">
+    <svg viewBox="0 0 24 24"><path d="M11 5 6 9H2v6h4l5 4zM15.540 8.460a5 5 0 0 1 0 7.070M19.070 4.930a10 10 0 0 1 0 14.140"/></svg>
+    <input id="volume" type="range" min="0" max="100" step="any" aria-label="Volume">
+  </div>
+  <section id="visual" aria-label="Visuals">
+    <canvas id="stage"></canvas>
+    <p id="deaf" hidden>The visuals can't hear the music. Allow Player Visuals in System Settings, Privacy &amp; Security, Screen &amp; System Audio Recording.</p>
+    <div id="foot"><div id="picker">
+      <button id="before" aria-label="Previous visual" title="Previous visual"><svg viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></svg></button>
+      <span id="title" role="status"></span>
+      <button id="after" aria-label="Next visual" title="Next visual"><svg viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></svg></button>
+    </div></div>
+  </section>
+</main>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const PLAY = "m6 3 14 9-14 9z", PAUSE = "M14 4h4v16h-4zM6 4h4v16H6z";
+let player; // Spotify's
+let device = ""; // what Spotify calls this page
+let state = { track: null, next: null, playing: false, position: 0, shuffle: false, repeat: false };
+let heardAt = 0; // when the position was right
+let holding = null; // the slider being dragged
+let signingIn = false;
+let quiet; // clears a message
+let canLike = false; // only once the user has approved it
+let liked = false;
+
+const time = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
+const position = () => Math.min(state.track.seconds, state.position + (state.playing ? (Date.now() - heardAt) / 1000 : 0));
+
+function fill(slider) {
+  slider.style.setProperty("--at", `${(slider.value / slider.max) * 100}%`);
+}
+
+// Mako's window tells the page whether it's light or dark, whichever theme is on, as it changes.
+const lightMako = matchMedia("(prefers-color-scheme: light)");
+lightMako.onchange = () => document.documentElement.classList.toggle("light", lightMako.matches);
+lightMako.onchange();
+
+function wearMako({ font, mono }) {
+  if (font) document.body.style.setProperty("--font", JSON.stringify(font));
+  if (mono) document.body.style.setProperty("--mono", JSON.stringify(mono));
+}
+
+function showPosition() {
+  if (!state.track || holding === $("seek")) return;
+  $("seek").value = position();
+  $("now").textContent = time(position());
+  fill($("seek"));
+}
+
+function notice(message, canSignIn = false) {
+  $("message").textContent = message;
+  $("signin").hidden = !canSignIn;
+  $("notice").hidden = false;
+  $("player").hidden = true;
+}
+
+const song = (track) => track && {
+  id: track.uri, name: track.name, artist: track.artists.map((a) => a.name).join(", "), seconds: track.duration_ms / 1000,
+  art: track.album.images.toSorted((a, b) => b.width - a.width)[0]?.url,
+};
+
+function show(next) {
+  const { track } = next;
+  const newSong = track?.id !== state.track?.id;
+  state = next;
+  heardAt = Date.now();
+  $("notice").hidden = true;
+  $("player").hidden = false;
+  $("player").classList.toggle("idle", !track);
+  $("name").textContent = track?.name;
+  $("artist").textContent = track?.artist;
+  $("art").hidden = !track?.art;
+  if (track) {
+    if (track.art && $("art").src !== track.art) $("art").src = track.art;
+    $("seek").max = track.seconds;
+    $("total").textContent = time(track.seconds);
+  }
+  if (state.next?.art) new Image().src = state.next.art; // so skipping shows it at once
+  for (const id of ["playpause", "next", "previous", "shuffle", "repeat", "like"]) $(id).disabled = !track;
+  if (newSong) { checkLiked(); wearCover(); }
+  playVisuals();
+  $("shape").setAttribute("d", state.playing ? PAUSE : PLAY);
+  $("playpause").title = state.playing ? "Pause" : "Play";
+  $("playpause").setAttribute("aria-label", $("playpause").title);
+  $("shuffle").setAttribute("aria-pressed", state.shuffle);
+  $("repeat").setAttribute("aria-pressed", state.repeat);
+  showPosition();
+}
+
+// Shows what's about to happen right away. Spotify's own news replaces it.
+const expect = (change) => show({ ...state, position: state.track ? position() : 0, ...change });
+
+// Says it under the question, for a moment. What you type goes first.
+function answer(text, bad = false) {
+  clearTimeout(quiet);
+  if (text) {
+    $("answer").textContent = text;
+    $("answer").classList.toggle("bad", bad);
+  }
+  $("answer").classList.toggle("shown", Boolean(text));
+  if (bad) quiet = setTimeout(answer, 5000, "");
+}
+
+async function ask(action, request = {}) {
+  try {
+    const reply = await fetch("do", { method: "POST", body: JSON.stringify({ action, device, ...request }) });
+    if (!reply.ok) throw new Error(reply.status);
+    return await reply.json();
+  } catch {
+    answer("That didn't work, try again", true);
+    return null;
+  }
+}
+
+function showLiked(on) {
+  liked = on;
+  $("like").setAttribute("aria-pressed", on);
+  $("like").title = on ? "Remove from Liked Songs" : "Add to Liked Songs";
+}
+
+async function checkLiked() {
+  showLiked(false);
+  const song = state.track?.id;
+  if (!song || !canLike) return;
+  const result = await ask("liked", { song });
+  if (result && state.track?.id === song) showLiked(result.liked);
+}
+
+async function like() {
+  const song = state.track.id, on = !liked;
+  if (!canLike) {
+    if (await ask("signin") === null) return;
+    answer("Approve it in your browser");
+    for (let i = 0; i < 120 && !canLike; i++) {
+      await new Promise((resolve) => setTimeout(resolve, 1500));
+      canLike = (await (await fetch("state")).json()).canLike;
+    }
+    if (!canLike) return answer("Liking wasn't approved", true);
+    answer("");
+  }
+  if (state.track?.id === song) showLiked(on);
+  if (!(await ask("like", { song, on })) && state.track?.id === song) showLiked(!on);
+}
+
+async function find(wish) {
+  const line = $("wish"), form = document.forms[0];
+  form.classList.add("finding");
+  line.readOnly = true;
+  answer("Finding music"); // only read aloud: the line itself fades in and out
+  const result = await ask("find", { wish });
+  if (result) answer(result.problem ?? "", Boolean(result.problem));
+  await line.animate([{ opacity: getComputedStyle(line).opacity }, { opacity: 0 }], 400).finished;
+  line.value = "";
+  line.readOnly = false;
+  form.classList.remove("finding");
+  fitLine();
+}
+
+function fitLine() {
+  $("wish").style.height = "";
+  $("wish").style.height = `${$("wish").scrollHeight}px`;
+}
+
+// ---- The visuals, from visuals.js. They stop, and so does the listening, when the music does or nobody can see them.
+let visuals; // the show
+let library = [];
+let picked = 0;
+let playedFor = 0; // seconds of music since the visual last changed
+let wanted = { on: true, every: 180 }; // the settings: every is in seconds, "song" to follow the music, or null to stay on one
+let restUntil = 0; // when the song may change the visual again
+let sounds; // what the music sounds like, from server.mjs
+let winding; // the last few seconds after a pause
+
+function pickVisual(number, melting = 1.5) {
+  picked = (number + library.length) % library.length;
+  playedFor = 0;
+  restUntil = performance.now() + 5000; // one you picked stays a while
+  visuals.pick(picked, melting);
+  localStorage.look = $("title").textContent = library[picked].title;
+}
+
+function wearCover() {
+  if (!visuals) return;
+  const art = state.track?.art;
+  if (!art) return visuals.wear(null);
+  const image = new Image();
+  image.crossOrigin = "anonymous"; // or the page may show it but not read its colours
+  image.onload = () => { if (state.track?.art === art) visuals.wear(image); };
+  image.src = art;
+}
+
+function playVisuals() {
+  if (!visuals) return;
+  visuals.fit();
+  const on = state.playing && !document.hidden && wanted.on;
+  if (on) {
+    clearTimeout(winding);
+    winding = null;
+    visuals.run(true);
+    if (!sounds) {
+      sounds = new EventSource("sound");
+      sounds.onmessage = ({ data }) => {
+        visuals.ear.hear(Uint8Array.from(atob(data), (c) => c.charCodeAt(0)));
+        if (wanted.every === "song") followSong();
+      };
+    }
+  } else if (sounds) {
+    sounds.close();
+    sounds = null;
+    visuals.ear.hear(null);
+    winding = setTimeout(() => visuals.run(false), document.hidden ? 0 : 4000);
+  }
+}
+
+function useSettings(settings) {
+  if (settings.on !== wanted.on || settings.every !== wanted.every) playedFor = 0;
+  const turned = settings.on !== wanted.on;
+  wanted = settings;
+  $("visual").hidden = !visuals || !wanted.on;
+  if (turned) playVisuals();
+}
+
+// Any but the one showing.
+function changeVisual(melting) {
+  pickVisual(picked + 1 + Math.floor(Math.random() * (library.length - 1)), melting);
+}
+
+// Changes on a beat, sooner when the song is loud. The next often comes before the last has melted in, so two or three blend.
+function followSong() {
+  const { beat, level } = visuals.ear.sound, now = performance.now();
+  if (now < restUntil || (beat < .25 && now < restUntil + 4000)) return; // a song without drums changes anyway
+  changeVisual(4 + Math.random() * 4);
+  restUntil = now + (3 + Math.random() * 5) * (1.6 - level) * 1000;
+}
+
+import("./visuals.js").then(({ Show, LIBRARY }) => {
+  library = LIBRARY;
+  visuals = new Show($("stage"), () => $("progress").getBoundingClientRect().top);
+  pickVisual(Math.max(0, library.findIndex(({ title }) => title === localStorage.look)), 0);
+  useSettings(wanted);
+  wearCover();
+  playVisuals();
+}).catch((e) => { console.error(e); $("visual").hidden = true; });
+$("before").onclick = () => pickVisual(picked - 1);
+$("after").onclick = () => pickVisual(picked + 1);
+document.addEventListener("visibilitychange", playVisuals);
+setInterval(() => {
+  $("deaf").hidden = !(sounds && visuals.ear.silentFor > 8 && $("volume").value > 0);
+  if (sounds && wanted.every && ++playedFor >= wanted.every) changeVisual(Math.min(10, wanted.every * .4)); // slowly, but never for most of its turn
+}, 1000);
+
+function startPlayer() {
+  notice("Connecting to Spotify");
+  window.onSpotifyWebPlaybackSDKReady = () => {
+    $("volume").value = localStorage.volume ?? 50;
+    fill($("volume"));
+    player = new Spotify.Player({
+      name: "Mako", volume: $("volume").value / 100,
+      enableMediaSession: true, // or the keyboard's previous and next (F7, F9) have nothing to act on
+      getOAuthToken: async (give) => {
+        const reply = await fetch("token");
+        if (reply.ok) give((await reply.json()).token);
+        else if (reply.status === 401) location.reload();
+      },
+    });
+    player.on("ready", ({ device_id }) => { device = device_id; show(state); });
+    player.on("not_ready", () => notice("Lost the connection to Spotify. Trying again."));
+    player.on("player_state_changed", (now) => {
+      if (!now) return show({ ...state, track: null, next: null, playing: false });
+      show({
+        track: song(now.track_window.current_track), next: song(now.track_window.next_tracks[0]),
+        playing: !now.paused, position: now.position / 1000, shuffle: now.shuffle, repeat: now.repeat_mode > 0,
+      });
+    });
+    player.on("autoplay_failed", () => answer("Press play to start", true));
+    player.on("playback_error", ({ message }) => { console.error(message); answer("Spotify couldn't play that", true); });
+    player.on("initialization_error", ({ message }) => { console.error(message); notice("Spotify's player doesn't work in this browser."); });
+    player.on("authentication_error", ({ message }) => { console.error(message); notice("Spotify didn't accept the sign-in.", true); });
+    player.on("account_error", ({ message }) => { console.error(message); notice("Spotify says this account doesn't have Premium."); });
+    player.connect();
+  };
+  const sdk = document.createElement("script");
+  sdk.src = "https://sdk.scdn.co/spotify-player.js";
+  sdk.onerror = () => { notice("Can't reach Spotify. Trying again."); setTimeout(() => location.reload(), 10_000); };
+  document.head.append(sdk);
+}
+
+async function begin() {
+  try {
+    const now = await (await fetch("state")).json();
+    const { signedIn } = now;
+    canLike = now.canLike;
+    wearMako(now.look);
+    useSettings(now.visuals);
+    if (signedIn) return startPlayer();
+    if (!now.ready) notice("Paste your Spotify client ID in Settings, Plugins, player-for-spotify.");
+    else notice(signingIn ? "Finish signing in in your browser." : "Sign in once to play Spotify in Mako.", true);
+  } catch {
+    notice("The player's helper isn't running. Trying again.");
+  }
+  setTimeout(begin, 1500);
+}
+
+$("playpause").onclick = () => { const on = !state.playing; expect({ playing: on }); on ? player.resume() : player.pause(); };
+$("next").onclick = () => { if (state.next) expect({ track: state.next, next: null, position: 0 }); player.nextTrack(); };
+$("previous").onclick = () => { expect({ position: 0 }); player.previousTrack(); };
+for (const id of ["shuffle", "repeat"]) $(id).onclick = async () => {
+  const on = !state[id];
+  expect({ [id]: on });
+  if (!(await ask(id, { on }))) expect({ [id]: !on });
+};
+
+$("like").onclick = like;
+$("wish").oninput = () => { fitLine(); answer(""); };
+$("wish").onkeydown = (e) => {
+  if (e.key !== "Enter" || e.isComposing) return;
+  e.preventDefault();
+  document.forms[0].requestSubmit();
+};
+
+$("seek").oninput = () => { holding = $("seek"); fill(holding); $("now").textContent = time(holding.value); };
+$("seek").onchange = () => { holding = null; expect({ position: Number($("seek").value) }); player.seek($("seek").value * 1000); };
+$("volume").oninput = () => { fill($("volume")); player.setVolume($("volume").value / 100); };
+$("volume").onchange = () => { localStorage.volume = $("volume").value; };
+
+$("signin").onclick = async () => {
+  if (await ask("signin") === null) return notice("Couldn't open the sign-in. Try again.", true);
+  if (player) return location.reload();
+  signingIn = true;
+  $("message").textContent = "Finish signing in in your browser.";
+};
+document.forms[0].onsubmit = (e) => {
+  e.preventDefault();
+  player.activateElement(); // browsers only allow sound that starts from a click or a key
+  if ($("wish").value.trim() && !$("wish").readOnly) find($("wish").value);
+};
+async function followMako() {
+  if (document.hidden) return;
+  try {
+    const { look, visuals } = await (await fetch("state")).json();
+    wearMako(look);
+    useSettings(visuals);
+  } catch {} // the helper is starting again
+}
+document.addEventListener("visibilitychange", followMako);
+setInterval(followMako, 2000);
+setInterval(showPosition, 250);
+begin();
+</script>

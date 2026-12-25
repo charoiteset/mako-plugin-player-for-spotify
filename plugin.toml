@@ -1,0 +1,20 @@
+id = "player-for-spotify"
+version = "0.11.3"
+publisher = "charoiteset"
+api = 2
+entry = "main.js"
+permissions = ["fs:data"]
+
+[[contributes.block]]
+id = "player"
+title = "Player for Spotify"
+icon = "play"
+slots = ["sidebar", "right"]
+chrome = "toolbar"
+
+[contributes.settings]
+client_id = { type = "string", label = "Spotify client ID", description = "From your own app at developer.spotify.com/dashboard. The README says how." }
+visuals = { type = "boolean", label = "Visuals", description = "Moving pictures that follow the music, behind the player.", default = true }
+# Mako draws a select named amount as a bar. server.mjs reads the options, so keep the ones between Random and Constant as a number and a unit.
+amount = { type = "select", label = "Change visuals every", description = "Random follows the song and blends them. Constant stays on the same one.", default = "3 minutes", options = ["Random", "10 seconds", "20 seconds", "30 seconds", "1 minute", "2 minutes", "3 minutes", "5 minutes", "10 minutes", "Constant"] }
+model = { type = "select", label = "Model", description = "Works out what to play from what you type. Auto is the quickest.", default = "Auto (Haiku: fast)", options = ["Auto (Haiku: fast)", "Haiku", "Sonnet", "Opus", "Fable"] }

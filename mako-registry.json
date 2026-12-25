@@ -1,0 +1,26 @@
+{
+  "format": "mako-registry/1",
+  "name": "Player for Spotify for Mako",
+  "plugins": [
+    {
+      "id": "player-for-spotify",
+      "name": "Player for Spotify",
+      "description": "Play Spotify inside Mako, with visuals that follow the music",
+      "homepage": "https://github.com/charoiteset/mako-plugin-player-for-spotify",
+      "publisher": "charoiteset",
+      "key": "ed25519:CC7KsAV1dbTl7gUB0rfO9Tf4jHPgqggnMQYkd6qdlcs",
+      "versions": [
+        {
+          "version": "0.11.3",
+          "api": 2,
+          "url": "https://github.com/charoiteset/mako-plugin-player-for-spotify/releases/download/v0.11.3/player-for-spotify-0.11.3.makoplugin",
+          "sha256": "c7dd42766996eec5b471b302a5e7a1c8585a1ffc243f5d6fd67a5209bbb05007",
+          "size": 97132,
+          "permissions": [
+            "fs:data"
+          ]
+        }
+      ]
+    }
+  ]
+}
