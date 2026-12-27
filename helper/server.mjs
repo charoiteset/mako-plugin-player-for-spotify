@@ -88,8 +88,21 @@ async function tell(method, what, query, body) {
     method, headers: { Authorization: `Bearer ${await token()}`, "Content-Type": "application/json" }, body: body && JSON.stringify(body), signal: AbortSignal.timeout(15_000),
   });
   const text = await answer.text();
-  if (!answer.ok) throw new Error(`${what}: ${answer.status} ${text}`);
+  if (!answer.ok) throw Object.assign(new Error(`${what}: ${answer.status} ${text}`), { status: answer.status });
   return text;
+}
+
+// Spotify can lose the player without telling it, and answers 404 then. It can also need a moment to know one that's back.
+async function play(uri, device, tries) {
+  const what = /^spotify:(track|episode):/.test(uri) ? { uris: [uri] } : { context_uri: uri };
+  for (let left = tries - 1; ; left--) {
+    try {
+      return await tell("PUT", "me/player/play", { device_id: device }, what);
+    } catch (e) {
+      if (e.status !== 404 || !left) throw e;
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+    }
+  }
 }
 
 function makoLook() {
@@ -122,8 +135,15 @@ const actions = {
     const link = LINK.exec(wish.trim());
     const uri = link ? `spotify:${link[1]}:${link[2]}` : await search(wish);
     if (!uri) return { problem: "Couldn't find that" };
-    await tell("PUT", "me/player/play", { device_id: device }, /^spotify:(track|episode):/.test(uri) ? { uris: [uri] } : { context_uri: uri });
+    try {
+      await play(uri, device, 2);
+    } catch (e) {
+      if (e.status !== 404) throw e;
+      console.error(new Date().toISOString(), "Spotify lost the player:", e.message);
+      return { lost: uri, problem: "Spotify lost the player, try again" }; // the page connects again, then asks for this
+    }
   },
+  play: ({ uri, device }) => play(uri, device, 3),
 };
 
 // The model in the plugin's settings works out what's meant, and Spotify's search finds it.
@@ -135,7 +155,7 @@ async function search(wish) {
     console.error(new Date().toISOString(), "Searching for the words as typed:", e.message);
   }
   if (!["playlist", "album", "track", "artist"].includes(type)) type = "playlist";
-  const found = JSON.parse(await tell("GET", "search", { q: query, type, limit: 5 }));
+  const found = JSON.parse(await tell("GET", "search", { q: query, type, limit: 10 }));
   return found[`${type}s`].items.find(Boolean)?.uri; // Spotify leaves gaps in the list
 }
 

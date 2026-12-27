@@ -11,6 +11,16 @@
       "key": "ed25519:CC7KsAV1dbTl7gUB0rfO9Tf4jHPgqggnMQYkd6qdlcs",
       "versions": [
         {
+          "version": "0.12.2",
+          "api": 2,
+          "url": "https://github.com/charoiteset/mako-plugin-player-for-spotify/releases/download/v0.12.2/player-for-spotify-0.12.2.makoplugin",
+          "sha256": "95f1ef7819f73d9ee67671ac307643e55ba630d651ee30aa9c0067fd1aa43d2d",
+          "size": 107077,
+          "permissions": [
+            "fs:data"
+          ]
+        },
+        {
           "version": "0.12.1",
           "api": 2,
           "url": "https://github.com/charoiteset/mako-plugin-player-for-spotify/releases/download/v0.12.1/player-for-spotify-0.12.1.makoplugin",

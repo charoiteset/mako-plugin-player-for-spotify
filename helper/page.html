@@ -252,16 +252,47 @@ async function like() {
   if (!(await ask("like", { song, on })) && state.track?.id === song) showLiked(!on);
 }
 
+// Spotify can lose this page without the player noticing. Only the same player comes back: Spotify doesn't take a second one in the same page.
+let isReady = () => {};
+async function reconnect() {
+  const ready = new Promise((resolve) => { isReady = resolve; setTimeout(resolve, 8000, false); });
+  player.disconnect();
+  await player.connect();
+  return ready;
+}
+
+let again; // puts back what you typed when it didn't work
+function failed(wish) {
+  again = setTimeout(() => { if (!$("wish").value) { $("wish").value = wish; fitLine(); } }, 5000); // once the answer is gone
+}
+
+// After a reload, which find does when nothing else helped.
+async function finish() {
+  const { uri, wish } = JSON.parse(sessionStorage.unfinished ?? "{}");
+  sessionStorage.removeItem("unfinished"); // only once
+  if (uri && !(await ask("play", { uri }))) failed(wish);
+}
+
 async function find(wish) {
   const line = $("wish"), form = document.forms[0];
   form.classList.add("finding");
   line.readOnly = true;
   answer("Finding music"); // only read aloud: the line itself fades in and out
-  const result = await ask("find", { wish });
+  clearTimeout(again);
+  let result = await ask("find", { wish });
+  if (result?.lost) {
+    const uri = result.lost;
+    result = await reconnect() && await ask("play", { uri });
+    if (!result) {
+      sessionStorage.unfinished = JSON.stringify({ uri, wish });
+      return location.reload();
+    }
+  }
   if (result) answer(result.problem ?? "", Boolean(result.problem));
   await line.animate([{ opacity: getComputedStyle(line).opacity }, { opacity: 0 }], 400).finished;
   line.value = "";
   line.readOnly = false;
+  if (!result || result.problem) failed(wish);
   form.classList.remove("finding");
   fitLine();
 }
@@ -373,7 +404,7 @@ function startPlayer() {
         else if (reply.status === 401) location.reload();
       },
     });
-    player.on("ready", ({ device_id }) => { device = device_id; show(state); });
+    player.on("ready", ({ device_id }) => { device = device_id; show(state); isReady(true); finish(); });
     player.on("not_ready", () => notice("Lost the connection to Spotify. Trying again."));
     player.on("player_state_changed", (now) => {
       if (!now) return show({ ...state, track: null, next: null, playing: false });
@@ -421,7 +452,7 @@ for (const id of ["shuffle", "repeat"]) $(id).onclick = async () => {
 };
 
 $("like").onclick = like;
-$("wish").oninput = () => { fitLine(); answer(""); };
+$("wish").oninput = () => { clearTimeout(again); fitLine(); answer(""); };
 $("wish").onkeydown = (e) => {
   if (e.key !== "Enter" || e.isComposing) return;
   e.preventDefault();
